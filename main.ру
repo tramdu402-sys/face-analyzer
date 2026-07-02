@@ -1,0 +1,44 @@
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+import google.generativeai as genai
+import os
+import json
+
+app = FastAPI(title="Face Analyzer API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Настройка ключа Gemini (он будет безопасно спрятан на сервере)
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+
+generation_config = {
+  "temperature": 0.1,
+  "response_mime_type": "application/json",
+}
+
+model = genai.GenerativeModel(
+  model_name="gemini-1.5-flash",
+  generation_config=generation_config,
+  system_instruction="Ты — строгий, объективный и беспристрастный ИИ-аналитик внешности. Оценивай сугубо по фактам: симметрия, пропорции, структура челюсти, качество кожи. Верни ТОЛЬКО JSON: {\"скулы\": 0.0, \"нос\": 0.0, \"рот\": 0.0, \"глаза\": 0.0, \"брови\": 0.0, \"кожа\": 0.0, \"симметрия\": 0.0, \"прическа\": 0.0, \"общий_балл\": 0.0}"
+)
+
+@app.post("/api/analyze")
+async def analyze_face(file: UploadFile = File(...)):
+    if not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Нужно загрузить именно картинку")
+    
+    try:
+        contents = await file.read()
+        image_parts = [{"mime_type": file.content_type, "data": contents}]
+        
+        response = model.generate_content(["Оцени лицо по фактам.", image_parts[0]])
+        return json.loads(response.text)
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
